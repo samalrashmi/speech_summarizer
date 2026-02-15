@@ -39,7 +39,7 @@ def main() -> None:
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path("config.properties"),
+        default=Path(__file__).resolve().parent / "config.properties",
         help="Path to config.properties",
     )
     parser.add_argument(

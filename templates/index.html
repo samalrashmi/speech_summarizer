@@ -1,0 +1,173 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Speech Summarizer</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 40px; }
+      button { padding: 10px 16px; margin-right: 8px; }
+      #status { margin-top: 12px; color: #333; }
+      #output { margin-top: 16px; white-space: pre-wrap; }
+      #textInput { width: 100%; height: 120px; }
+      .section { margin-top: 20px; }
+      .label { font-weight: bold; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>Speech Summarizer</h1>
+    <p>Click start, speak, then stop to summarize.</p>
+    <button id="startBtn">Start</button>
+    <button id="stopBtn" disabled>Stop</button>
+    <div id="status"></div>
+    <div class="label">Live Speech Text</div>
+    <div id="liveTranscript"></div>
+    <div class="label">Raw Transcript (Before LLM)</div>
+    <div id="rawTranscript"></div>
+    <div id="output"></div>
+    <div class="section">
+      <h3>Text Recording (JSON)</h3>
+      <textarea id="textInput" placeholder="Type transcript here..."></textarea><br />
+      <button id="summarizeTextBtn">Summarize Text</button>
+      <button id="rerecordBtn">Re-record Buffer</button>
+      <div id="bufferStatus"></div>
+    </div>
+    <script>
+      let mediaRecorder;
+      let chunks = [];
+      const startBtn = document.getElementById('startBtn');
+      const stopBtn = document.getElementById('stopBtn');
+      const status = document.getElementById('status');
+      const output = document.getElementById('output');
+      const textInput = document.getElementById('textInput');
+      const summarizeTextBtn = document.getElementById('summarizeTextBtn');
+      const rerecordBtn = document.getElementById('rerecordBtn');
+      const bufferStatus = document.getElementById('bufferStatus');
+      const liveTranscript = document.getElementById('liveTranscript');
+      const rawTranscript = document.getElementById('rawTranscript');
+      const autoStopMs = {{record_seconds}} * 1000;
+      let speechRecognizer;
+
+      async function startRecording() {
+        output.textContent = '';
+        liveTranscript.textContent = '';
+        rawTranscript.textContent = '';
+        status.textContent = 'Requesting microphone...';
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaRecorder = new MediaRecorder(stream);
+        chunks = [];
+        mediaRecorder.ondataavailable = e => chunks.push(e.data);
+        mediaRecorder.onstop = async () => {
+          status.textContent = 'Uploading audio...';
+          const blob = new Blob(chunks, { type: mediaRecorder.mimeType });
+          const form = new FormData();
+          form.append('file', blob, 'recording.webm');
+          const res = await fetch('/summarize', { method: 'POST', body: form });
+          const data = await res.json();
+          rawTranscript.textContent = data.transcript || '';
+          output.textContent = data.summary || data.error || 'No response';
+          status.textContent = 'Done.';
+          await refreshBuffer();
+        };
+        mediaRecorder.start();
+        status.textContent = 'Recording...';
+        stopBtn.disabled = false;
+        startBtn.disabled = true;
+        startLiveSpeech();
+        setTimeout(() => {
+          if (mediaRecorder && mediaRecorder.state === 'recording') {
+            mediaRecorder.stop();
+            stopBtn.disabled = true;
+            startBtn.disabled = false;
+            stopLiveSpeech();
+          }
+        }, autoStopMs);
+      }
+
+      function stopRecording() {
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+          mediaRecorder.stop();
+        }
+        stopBtn.disabled = true;
+        startBtn.disabled = false;
+        stopLiveSpeech();
+      }
+
+      startBtn.onclick = startRecording;
+      stopBtn.onclick = stopRecording;
+
+      async function refreshBuffer() {
+        const res = await fetch('/buffer');
+        const data = await res.json();
+        if (data && data.current) {
+          bufferStatus.textContent = `Buffered: ${data.current.text}`;
+        } else {
+          bufferStatus.textContent = 'Buffered: (empty)';
+        }
+      }
+
+      summarizeTextBtn.onclick = async () => {
+        status.textContent = 'Sending text...';
+        rawTranscript.textContent = textInput.value;
+        const payload = { transcript: textInput.value, source: 'text' };
+        const res = await fetch('/summarize-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        output.textContent = data.summary || data.error || 'No response';
+        status.textContent = 'Done.';
+        await refreshBuffer();
+      };
+
+      rerecordBtn.onclick = async () => {
+        status.textContent = 'Updating buffer...';
+        rawTranscript.textContent = textInput.value;
+        const payload = { transcript: textInput.value, source: 'text' };
+        const res = await fetch('/buffer/re_record', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        bufferStatus.textContent = data.current ? `Buffered: ${data.current.text}` : 'Buffered: (empty)';
+        status.textContent = 'Done.';
+      };
+
+      function startLiveSpeech() {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+          liveTranscript.textContent = '(Live speech not supported in this browser)';
+          return;
+        }
+        speechRecognizer = new SpeechRecognition();
+        speechRecognizer.continuous = true;
+        speechRecognizer.interimResults = true;
+        let interim = '';
+        let finalText = '';
+        speechRecognizer.onresult = (event) => {
+          interim = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const result = event.results[i];
+            if (result.isFinal) {
+              finalText += result[0].transcript + ' ';
+            } else {
+              interim += result[0].transcript;
+            }
+          }
+          liveTranscript.textContent = (finalText + interim).trim();
+        };
+        speechRecognizer.start();
+      }
+
+      function stopLiveSpeech() {
+        if (speechRecognizer) {
+          speechRecognizer.stop();
+          speechRecognizer = null;
+        }
+      }
+
+      refreshBuffer();
+    </script>
+  </body>
+</html>

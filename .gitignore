@@ -1,6 +1,46 @@
+# Python
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+.Python
+
+# Virtual environment
 .venv/
+venv/
+ENV/
+
+# Environment variables
 .env
-.DS_Store
+.env.local
+
+# Runtime files
+speech.log
+speech.log.*
+buffer.json
 *.wav
+*.webm
+*.mp3
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Temporary files
+*.tmp
+*.bak
+
+# Documentation (optional - comment out if you want to commit)
+IMPROVEMENTS.md
